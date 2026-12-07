@@ -21,6 +21,7 @@
 | 11 | 広告 | AdMob（バナー2つ・アプリ起動・リワード）、UMP、ATT、広告のプライバシー設定 | ✅ 完了 | `11fcab8` |
 | 12 | レビューのお願い | 10回目の「いかがですか？」、requestReview | ✅ 完了 | `9ebc121` |
 | 13 | 仕上げ・ストア準備 | プライバシーマニフェスト、プライバシーポリシーの iOS 分、ライト・ダーク・9言語の見た目、Release ビルド、App Store Connect・TestFlight、ストアの文章 | 🟡 アプリ側は完了（App Store Connect は Apple Developer Program の登録待ち） | `787bf22` |
+| 14 | 起動時の ATT の直し・ビルド 2 | active を待ってから UMP → ATT、答えが決まるまで広告を初期化しない（別のアプリの Guideline 2.1 のリジェクトを受けて）、ビルド番号 2 | ✅ 完了（出し直しはユーザー） | （このコミット） |
 
 ## 未決事項・ユーザー対応待ち
 - [x] 【ステップ0】CLAUDE.md・requirements.md（🟡 の項目を含む）→ おすすめどおりで OK（2026-11-19）
@@ -39,6 +40,7 @@
 - [x] 【ステップ11】広告 → OK（2026-11-24）
 - [x] 【ステップ12】レビューのお願い → OK（2026-11-24）
 - [ ] 【ステップ13】下の「ステップ13」の「ユーザーにしてほしいこと」（プライバシーポリシーの公開・配布用のプロファイル・App Store Connect）
+- [ ] 【ステップ14】ビルド 2 をアーカイブ・アップロードし、1.0.0 を審査から取り下げてビルドを 2 に差し替え、メモを直して出し直す（下の「ステップ14」）
 - [x] AdMob の本物の ID を受け取り、Release の設定に入れた（2026-11-24。アプリ ID・バナー・アプリ起動・リワード。**バナーは1つの広告ユニットをメイン画面と編集画面の両方で使う**）
 - [x] Apple Developer Program は登録済み（片思いチェッカーと同じチーム `3QAHL8722V`。2026-11-24 に確認）
 - 実機（iPhone）はない（2026-11-19）→ 下の「実機がないことによる制限」
@@ -784,3 +786,53 @@
 - 撮り方・作り直し方は `docs/store/app-store/README.md`。撮るためのしくみ（サンプルデータ `-ui-test-seed store`、段落を選んだ状態で開く `-ui-test-select-paragraph`、テーマ `-ui-test-theme`）は Debug のビルドだけに入る（ストアに出す版には入らない）
 - 9言語とも見て確かめた（見出しが入りきっている・アプリの画面もその言語）
 - App Store Connect では、バージョンのページの「iPhone 6.9 インチディスプレイ」に言語ごとに入れる
+
+## ステップ14: 起動時の ATT の直し・ビルド 2（2026-12-07）
+1.0.0（ビルド 1）は審査中。同じ Mac で作っている「ごはん屋さんで何食べよう？」iOS 版が、2026-12-03 に App Store の審査で「審査の端末（iOS・iPadOS 27.2.1）で ATT（トラッキングの許可）のダイアログが出ない」（Guideline 2.1）としてリジェクトされた。いろどりメモも同じ作りだったので、リジェクトされる前に直してビルド 2 で出し直す（片思いチェッカー iOS も同じ直しをした。コミット `7679dc1` を手本にした）。
+
+### 何がまずかったか
+- 起動の途中（`MainView` の `.task` → `AdsManager.handleColdLaunch`）で、**アプリが active（画面が出て操作できる状態）になる前に** UMP → ATT を聞いていた。iOS は active でないときに ATT を聞かれると、**ダイアログを出さずに「まだ決まっていない（.notDetermined）」のまま返す**。Android でいうと、Activity が前面に来る前に権限のダイアログを出そうとして、何も出ずに終わるのに近い
+- しかも、戻り値が .notDetermined でも「聞いた」扱いにしていたので、そのまま広告の SDK を初期化していた
+- 広告の SDK の初期化（`MobileAdsInitializer.initializeIfAllowed()`）は、ATT の答えが決まる前でも、アプリ起動広告・リワード広告の読み込みから行われることがあった
+
+### やったこと
+- `ads/AdsLaunchFlow.swift`（新規）: 新しく起動したときの順番をここにまとめた（片思いチェッカーと同じ形）
+  1. アプリが active になるまで待つ（`UIApplication.didBecomeActiveNotification`。もう active ならすぐ進む）
+  2. 同意の確認（UMP）。同意の画面・IDFA の説明を出す先の画面ができるまで待ってから出す（`TopViewController.waitForCurrent`。最大3秒）
+  3. UMP の「IDFA の説明」→「続ける」→ ATT で答え終わっていれば、ここでは聞かない。まだ .notDetermined なら、active を確かめてから ATT を聞く
+  4. ATT が「実際にダイアログを出して答えが決まった」ときだけ「聞いた」とする（戻り値が .notDetermined なら聞けなかった扱い）
+  5. 聞けなかったら、起動画面と同じ見た目の覆いを外し、次に active になったとき（ホーム画面などから戻ったとき）にもう一度だけ聞く
+  6. ATT の答えが決まるまで（もう一度聞いても決まらないとわかるまで）、広告の SDK の初期化・広告の読み込みはしない
+  - iOS・SDK を呼ぶところは「関数を持つ値」で差し替えられるようにして、単体テストで順番を確かめる（protocol は作らない方針のまま）
+- `MobileAdsInitializer` に「起動時の流れが済んだか」（`isLaunchFlowFinished`）を持たせた。済むまで `initializeIfAllowed()` は false を返す（バナー・アプリ起動広告・リワード広告のどこから呼ばれても初期化しない）
+- `AdsManager.handleColdLaunch` を `AdsLaunchFlow` を使う形にした。今の決まりは変えていない: 覆いを出して待つのは最大3秒（`AdPolicy.appOpenColdStartWait`）、同意の画面・ATT のダイアログを出した起動ではアプリ起動広告を出さない
+- `AdsManager.onForeground`（バックグラウンドから戻ったときのアプリ起動広告）も、起動時の流れが済むまでは出さない
+- `AdsConsentManager.requestTrackingIfNeeded` は、実際にダイアログを出して答えが決まったときだけ true を返す
+- 単体テスト `IrodoriNotesTests/ads/AdsLaunchFlowTests.swift`（8件）: active を待ってから同意 → ATT の順、UMP で答え済みなら聞かない、.notDetermined のままなら次の active でもう一度だけ聞く、答えが決まるまで startAds を呼ばない、アプリ起動広告を出してよいかの判定
+- ビルド番号（`CURRENT_PROJECT_VERSION`。Android の versionCode にあたる）を **2** にした。バージョン（`MARKETING_VERSION`。versionName にあたる）は 1.0.0 のまま
+- CLAUDE.md の「広告」に起動時の順番と理由、`docs/requirements.md` の ATT の行に「active を待つ」ことを書いた
+- `docs/store/app-store-connect.md` の「App Review に関する情報」のメモ（英文）に、起動したときに ATT が出るまでの流れ（UMP の説明 →「Continue」→ ATT、答えるまで広告の SDK を初期化しない）を足した
+- 審査と同じく iPad で確かめるため、このプロジェクト専用の iPad のシミュレーター `IrodoriNotes-iPad`（iPad Air 11-inch (M4) / iOS 27.2）を足した
+
+### 判断したこと
+- ATT をもう一度聞くのを待っている間も、`handleColdLaunch` は覆いを外したら戻る（レビューのお願いの回数を数えるなど、起動のあとの処理を止めないため）。もう一度聞く処理は裏で続ける
+- アプリ起動広告の先読みは、広告の SDK を初期化したところ（`startAds`）で始める。ATT をもう一度聞く流れでは初期化があとになるので、そこで読み込み始めないと、次に戻ってきたときに出せる広告が無いため（今までも毎回の起動で先読みしていた）
+- 同意の確認（UMP）に時間切れは付けていない（今までどおり）。片思いチェッカーはもともと3秒の時間切れがあったが、いろどりメモは覆いだけを3秒で外し、UMP の確認は終わるまで待ってから ATT を聞く作りなので、そのままにした（時間切れにすると、UMP の「IDFA の説明」を出さずにアプリが直接 ATT を出すことになるため）
+
+### 確認結果
+- 単体テスト・UI テスト: `IrodoriNotes-iPhone17`（iOS 27.2）で 単体 232件・UI 53件、`IrodoriNotes-iOS26`（iOS 26.0）で 単体 232件・UI 53件、すべて成功（新しい `AdsLaunchFlowTests` 8件を含む）。変えたファイルにコンパイラの警告はない
+- Release のビルド（シミュレーター向け）: 成功。ビルド番号 2・バージョン 1.0.0・AdMob は本物のアプリ ID（`ca-app-pub-6010304246508855~…`）になっていることを、できたアプリの Info.plist で確かめた
+- **Release の設定で、初めて起動したときに ATT が出ることを確かめた**（アプリを消す → `xcrun simctl privacy <端末> reset all xyz.friegen.memo` で権限を戻す → 入れ直して起動）。スクリーンショットで確認:
+  - iPad（`IrodoriNotes-iPad`。iPhone のアプリが窓で動く。審査の iPad と同じ）: UMP の「いろどりメモを無料で続けるために」（IDFA の説明。本物のアプリ ID で AdMob に作ったもの）→「続ける」→ iOS の ATT のダイアログ（「"いろどりメモ"が他社のアプリやウェブサイトを横断して…許可しますか?」「あなたに合った広告を表示するために使います。」）
+  - iPhone（`IrodoriNotes-iPhone17`）: 同じく IDFA の説明 →「続ける」→ ATT のダイアログ
+  - シミュレーターを指で押す道具がないので、「続ける」を押すところだけ、コミットしない一時的な UI テストで行った（Release の設定で動かすために、その確認のときだけ `ENABLE_TESTABILITY=YES` を付けた。アプリの動きは変わらない）。確認のあと消した
+  - このため `IrodoriNotes-iPhone17` には今 Release 版のアプリが入っている（次にふだんのテストを流すと Debug 版に入れ替わる）
+
+### ユーザーにしてほしいこと: ビルド 2 で出し直す
+1. **アーカイブを作る**: Xcode で `IrodoriNotes.xcodeproj` を開く → 上の実行先を「Any iOS Device (arm64)」→ Product → Archive。Organizer に **1.0.0 (2)** のアーカイブができる（ビルド番号はプロジェクトに入れてあるので、手で変えなくてよい）
+2. **アップロード**: Organizer で 1.0.0 (2) を選ぶ →「Distribute App」→「App Store Connect」→ Distribute。終わると App Store Connect で「処理中」になり、使えるようになるとメールが届く（十数分〜1時間ほど）。最後の「Upload Symbols Failed … GoogleMobileAds.framework」は問題ない（前回と同じ）
+3. **審査から取り下げる**: App Store Connect →「アプリ」→ いろどりメモ → iOS App「1.0.0」のページ → 上の「審査から取り下げる」（英語の表示では「Remove from Review」）→ 確認。状態が「デベロッパにより却下」（Developer Rejected）になり、また編集できるようになる。Google Play の「審査中の変更を取り消して、新しい AAB に差し替える」にあたる
+4. **ビルドを差し替える**: 同じページの「ビルド」の欄で、1.0.0 (1) の横の − で外す →「ビルドを追加」で **1.0.0 (2)** を選ぶ（輸出コンプライアンス〔暗号化〕は `ITSAppUsesNonExemptEncryption = NO` を入れてあるので、聞かれないはず）
+5. **メモを直す**: 「App Review に関する情報」のメモ欄を、`docs/store/app-store-connect.md` の「5. 審査に出すときの情報」の英文に貼り替える（ATT が出るまでの流れの行を足した）
+6. **審査へ提出**: 右上の「審査用に追加」→「審査へ提出」。ほかの欄（説明文・スクリーンショット・App のプライバシー）は前回のままでよい
+- リジェクトされたら、App Store Connect の「App Review」のメッセージを Claude に貼る

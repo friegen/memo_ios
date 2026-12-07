@@ -100,6 +100,15 @@ tools/                # アイコンの作り直し（icon/）、Android の訳�
 - **オープンソースライセンス**: 一覧は手で管理する（`Resources/licenses.json`）。パッケージを足したら必ず追記する
 - **広告**: 出し方の値（間隔・回数など）は `domain/model/AdPolicy.swift` だけで変える。AdMob の ID は `project.xcproj` のビルドの設定 `ADMOB_*[config=Debug]`（テスト用）/ `[config=Release]`（本物）に書き、`Config/Info.plist` 経由で読む（`ads/AdsConfiguration.swift` の `AdUnitIDs`）。広告の SDK は単体テスト・UI テストでは動かさない（`AdsAvailability`。広告まわりのロジックは AdPolicy と ViewModel でテストする）
   - テスト用の広告を UI テストで見たいとき（Debug だけ）: `-ui-test-enable-ads`。ヨーロッパの同意の画面: `-ump-debug-geography EEA -ump-reset`
+  - **新しく起動したときの順番**（`AdsManager.handleColdLaunch` → `ads/AdsLaunchFlow.swift`。起動画面と同じ見た目の覆いを出したまま）。順番を変えないこと:
+    1. **アプリが active になるまで待つ**（`didBecomeActiveNotification`。もう active ならすぐ進む）
+    2. 同意の確認（UMP）。同意が必要な地域の人には同意の画面、ATT をまだ聞いていない人には「IDFA の説明」→「続ける」→ UMP が ATT を出す。出す先の画面ができるまで待つ（`TopViewController.waitForCurrent`。最大3秒）
+    3. UMP の流れで ATT に答え終わっていれば聞かない。まだ `.notDetermined` なら、active を確かめてから ATT を聞く（`AdsConsentManager.requestTrackingIfNeeded` は**実際にダイアログを出して答えが決まったときだけ** true）
+    4. 戻り値がまだ `.notDetermined` なら（ダイアログを出せなかったとみなす）、覆いを外し、次に active になったときにもう一度だけ聞く
+    5. ATT の答えが決まるまで（もう一度聞いても決まらないとわかるまで）、**広告の SDK の初期化・広告の読み込みをしない**（`MobileAdsInitializer.isLaunchFlowFinished`。済むまで `initializeIfAllowed()` は false。バナー・アプリ起動広告・リワード広告のどこからも初期化されない。`onForeground` のアプリ起動広告も出さない）
+    6. SDK の初期化 → 同意の画面・ATT のダイアログを出さなかった回だけ、アプリ起動広告が3秒（`AdPolicy.appOpenColdStartWait`）以内に用意できれば出す
+    - **なぜこの順番か**: 同じ Mac で作っている「ごはん屋さんで何食べよう？」の iOS 版が、2026-12-03 に App Store の審査で「Guideline 2.1: 審査の端末（iOS・iPadOS 27.2.1）で ATT のダイアログが出ない」とリジェクトされた。アプリが active になる前（`.task` から呼ばれる起動の途中）に ATT を聞くと、iOS はダイアログを出さずに `.notDetermined` のまま返すため。このアプリの 1.0.0（ビルド 1）も同じ作りだったので、ビルド 2 で直した（2026-12-07。片思いチェッカー iOS と同じ形）。順番は単体テスト `IrodoriNotesTests/ads/AdsLaunchFlowTests.swift`
+    - 審査では iPhone だけのアプリも iPad で動かされる（iPhone のアプリが窓で動く）。起動の流れを変えたら、Release の設定で iPhone と iPad のシミュレーター（`IrodoriNotes-iPad`）の両方で、アプリを消して権限を戻してから初めて起動し、ATT が出ることを確かめる（`xcrun simctl uninstall <端末> xyz.friegen.memo` → `xcrun simctl privacy <端末> reset all xyz.friegen.memo` → 入れ直して起動）
 - **UI テストでレビューのお願い・広告の段階を決めて起動する**: `-ui-test-launch-count 9`（次に開くと10回目）、`-ui-test-review-stage DISLIKED`、`-ui-test-liked-at 10`
   - 設定と同じ名前（`-app_launch_count` など）で起動の引数を渡すと、その起動の間はずっと引数の値が優先され、保存しても変わらない（iOS の UserDefaults の決まり）。手で確かめるときの `-review_stage DISLIKED`（段階を固定したいだけ）には使ってよい
 - **レビューのお願い**: 回数は `domain/model/ReviewPolicy.swift` で変える。Apple の決まりで独自のレビュー依頼ダイアログは出さず、`requestReview` を使う（`docs/requirements.md`）
@@ -121,7 +130,7 @@ xcodebuild test -project IrodoriNotes.xcodeproj -scheme IrodoriNotes \
 - ステップの終わりには、一番古い iOS のシミュレーターでも同じテストを流す: `-destination 'platform=iOS Simulator,name=IrodoriNotes-iOS26,OS=26.0'`（名前で指定するときは `OS=` も付ける。付けないと最新の iOS で探して見つからない）
 - 単体テストだけ: `-only-testing:IrodoriNotesTests` を付ける
 - ビルドの出力は必ずリポジトリの中の `./build`（`.gitignore` 済み）
-- シミュレーター `IrodoriNotes-iPhone17`（iPhone 17 / iOS 27.2）と `IrodoriNotes-iOS26`（iPhone 17 / iOS 26.0）はこのプロジェクト専用。`IrodoriNotes-ProMax`（iPhone 17 Pro Max / iOS 27.2）は App Store のスクリーンショット専用（`docs/store/app-store/README.md`）。**ほかのシミュレーターは使わない・触らない**（同じ Mac で別のアプリの iOS 版を作っているため）
+- シミュレーター `IrodoriNotes-iPhone17`（iPhone 17 / iOS 27.2）と `IrodoriNotes-iOS26`（iPhone 17 / iOS 26.0）はこのプロジェクト専用。`IrodoriNotes-ProMax`（iPhone 17 Pro Max / iOS 27.2）は App Store のスクリーンショット専用（`docs/store/app-store/README.md`）。`IrodoriNotes-iPad`（iPad Air 11-inch (M4) / iOS 27.2）は、審査と同じく iPad で iPhone 版が動くときの確認用（起動時の ATT など）。**ほかのシミュレーターは使わない・触らない**（同じ Mac で別のアプリの iOS 版を作っているため）
 - この Xcode では iOS 18 のシミュレーターをダウンロードできない（一番古いものは iOS 26.0）。iOS 18 では使えない書き方はコンパイラが `#available` を求めるので、それに従う
 - ユーザーは実機（iPhone）を持っていない。確認はすべてシミュレーターで行う（`docs/steps.md`「実機がないことによる制限」）
 

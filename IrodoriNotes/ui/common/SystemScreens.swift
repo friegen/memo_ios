@@ -47,4 +47,13 @@ enum TopViewController {
         }
         return top
     }
+
+    /// 出す先の画面ができるまで待つ（アプリが active になった直後でも、まだ画面が無いことがあるため）。3秒たっても無ければ nil
+    static func waitForCurrent() async -> UIViewController? {
+        for _ in 0..<30 {
+            if let top = current() { return top }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return current()
+    }
 }

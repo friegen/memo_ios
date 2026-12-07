@@ -26,7 +26,8 @@ final class AdsConsentManager {
         availability.isEnabled && ConsentInformation.shared.canRequestAds
     }
 
-    /// 同意の状態を確かめ、必要なら同意の画面を出す（アプリを起動するたびに呼ぶ。Google の推奨）。
+    /// 同意の状態を確かめ、必要なら同意の画面を出す（アプリを起動するたびに、アプリが active になってから呼ぶ。Google の推奨。`AdsLaunchFlow`）。
+    /// AdMob で「IDFA の説明メッセージ」を作ってあれば、ATT をまだ聞いていない人には説明の画面を出し、「続ける」の後に UMP が ATT のダイアログを出す。
     /// - Parameter onFormWillShow: 同意の画面を出す直前（起動画面と同じ見た目の覆いを外すため）
     /// - Returns: この起動で同意の画面を出したか
     func gatherConsent(onFormWillShow: () -> Void) async -> Bool {
@@ -44,9 +45,15 @@ final class AdsConsentManager {
             return false
         }
         let formWillShow = ConsentInformation.shared.consentStatus == .required
+        // 出す先の画面がまだ無いと、同意の画面・IDFA の説明が出ないので、できるまで待つ
+        guard let presenter = await TopViewController.waitForCurrent() else {
+            AppLog.error("広告の同意の画面を出す先の画面が無かった")
+            updatePrivacyOptions()
+            return false
+        }
         if formWillShow { onFormWillShow() }
         do {
-            try await ConsentForm.loadAndPresentIfRequired(from: TopViewController.current())
+            try await ConsentForm.loadAndPresentIfRequired(from: presenter)
         } catch {
             AppLog.error("広告の同意の画面を出せなかった: \(error)")
         }
@@ -56,13 +63,13 @@ final class AdsConsentManager {
 
     /// トラッキングの許可（ATT）をまだ聞いていなければ、iOS の許可ダイアログを出す。
     /// ふつうは UMP が「IDFA の説明メッセージ」の後に出すので、ここでは聞き終わっている。
-    /// AdMob で説明メッセージを作っていないときなどのための予備。
-    /// - Returns: この起動で許可ダイアログを出したか
-    func requestTrackingIfNeeded(onWillShow: () -> Void) async -> Bool {
+    /// AdMob で説明メッセージを作っていないとき・同意の確認ができなかったときなどのための予備。
+    /// アプリが active になってから呼ぶ（active でないと iOS はダイアログを出さずに `.notDetermined` のまま返す。`AdsLaunchFlow`）
+    /// - Returns: 実際にダイアログを出して答えが決まったか（もう決まっていた・出せなかった〔`.notDetermined` のまま〕ときは false）。
+    ///   出した回はアプリ起動広告を出さない（全画面の表示を続けないため）
+    func requestTrackingIfNeeded() async -> Bool {
         guard availability.isEnabled, ATTrackingManager.trackingAuthorizationStatus == .notDetermined else { return false }
-        onWillShow()
-        _ = await ATTrackingManager.requestTrackingAuthorization()
-        return true
+        return await ATTrackingManager.requestTrackingAuthorization() != .notDetermined
     }
 
     /// 設定画面から、同意の内容を変える画面を出す。
@@ -96,8 +103,13 @@ final class AdsConsentManager {
     #endif
 }
 
-/// 広告の SDK の初期化。同意の確認が済んで広告を読み込めるようになってから、アプリで1回だけ行う（Android 版の MobileAdsInitializer）。
+/// 広告の SDK の初期化。起動したときの同意の確認と ATT が済んで（`AdsLaunchFlow`）、広告を読み込めるようになってから、
+/// アプリで1回だけ行う（Android 版の MobileAdsInitializer）。
 final class MobileAdsInitializer {
+    /// 起動したときの同意の確認・ATT が済んだか（`AdsLaunchFlow` の `startAds` で true にする）。それまでは初期化しない
+    /// （ATT の答えを待っている間に、アプリ起動広告・リワード広告・バナーから初期化されないように）
+    var isLaunchFlowFinished = false
+
     private let consent: AdsConsentManager
     private var started = false
 
@@ -105,9 +117,9 @@ final class MobileAdsInitializer {
         self.consent = consent
     }
 
-    /// - Returns: 広告を読み込んでよい状態か
+    /// - Returns: 広告を読み込んでよい状態か（起動したときの流れが済むまでは false）
     func initializeIfAllowed() -> Bool {
-        guard consent.canRequestAds else { return false }
+        guard isLaunchFlowFinished, consent.canRequestAds else { return false }
         if !started {
             started = true
             MobileAds.shared.start(completionHandler: nil)

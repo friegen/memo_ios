@@ -179,6 +179,7 @@ Irodori Notes is a simple notepad. No account or sign-in is required, and all no
 
 Notes for review:
 - On first launch, the Google UMP consent form is shown only in the EEA, UK, and Switzerland. It is followed by an explanation message and the App Tracking Transparency prompt. All features work without allowing tracking.
+- App Tracking Transparency on first launch (iPhone and iPad): after the app becomes active, Google UMP shows an explanation message ("Continue"), and then the system App Tracking Transparency prompt appears. If no explanation message is shown, the app requests the prompt directly. The Google Mobile Ads SDK is not initialized and no ads are requested until the user has answered the prompt.
 - Ads: banner ads on the main screen and the note editor, and an app open ad that is shown only after the app has been used for a while. Creating a folder inside another folder shows a rewarded ad (one ad allows two subfolders; top-level folders can be created without ads). If an ad cannot be loaded (e.g. offline), the folder is created without an ad.
 - Lock: notes and folders can be locked. Unlocking uses Face ID / Touch ID or the device passcode via LocalAuthentication, so a device passcode must be set to use this feature. The app never receives biometric data. While locked content is open, it is hidden in the app switcher.
 - Export: a note can be exported as PDF, image (PNG), text, or HTML and shared via the standard share sheet.

@@ -96,7 +96,7 @@
         "CODE_SIGN_STYLE[config=Debug]": "Automatic",
         "CODE_SIGN_STYLE[config=Release]": "Automatic",
         "CODE_SIGN_STYLE[config=Release][sdk=iphoneos*]": "Manual",
-        "CURRENT_PROJECT_VERSION": "1",
+        "CURRENT_PROJECT_VERSION": "2",
         "ENABLE_PREVIEWS": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_FILE": "Config/Info.plist",
