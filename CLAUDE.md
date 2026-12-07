@@ -5,6 +5,27 @@ iPhone 向けメモアプリ「いろどりメモ（Irodori Notes）」の iOS �
 仕様にない機能を勝手に足さず、迷ったら両方の requirements.md を確認し、それでも決まらなければユーザーに聞く。
 Android 版の「5. 将来対応」「機能の候補」にあるものは作らない。
 
+## 開発の方針（2026-12-07 ユーザーが決定。詳しくは `docs/requirements.md` の先頭）
+### Android 版が先に作り、iOS 版はそれに合わせる
+- 新しい機能は、基本的に Android 版（https://github.com/friegen/memo_android ）で先に作る。iOS 版は Android 版の機能を同じように実装する
+- 仕様のもとは memo_android の `docs/requirements.md`。iOS 版の `docs/requirements.md` には iOS で違うところだけを書き分け、**先頭に「Android の仕様 v1.xx まで対応」**を書いておく（実装を足したら更新する）
+- **Android 版の仕様が新しくなったら**、次を読んで、足りない機能を iOS 版に足す**計画をユーザーに見せてから**作る（いきなり作らない）
+  - memo_android の `docs/requirements.md` の差分（各節の「（v1.xx）」が目印）・`docs/steps.md`・`git log`
+- memo_android の `docs/requirements.md` の「機能の候補」（と「5. 将来対応」）はまだ作っていないもの。Android 版で作るまで、iOS 版でも作らない
+- Android 版にない機能を、iOS 版だけに勝手に足さない（下の「課金」だけは例外になりうる）
+- memo_android は読むだけ（変更・コミット・push はしない）
+
+### 課金（iOS 版だけの例外。まだ決まっていない）
+- Android 版は有料機能を作らず、すべて無料（収益は広告だけ）。Google Play では有料にするとストアに住所が出るため
+- iOS 版だけ「広告を消す」課金（買い切りかサブスク）を入れるかもしれない。**決まるまでは作らない**
+- あとで広告を消せるように、**広告を出すかどうかの判断は1か所**（`ads/AdsConfiguration.swift` の `AdsAvailability.isEnabled`）にまとめておく。ほかの場所で広告を出すかどうかを独自に決めない（下の「実装ルール」の「広告」）
+- 入れることになったら、そのときに公式の情報を調べて、手順をユーザーに説明する: EU のデジタルサービス法（課金があると「事業者」扱いで、EU の App Store に住所・電話番号・メールが出る可能性が高い。住所を私書箱にするか、EU で配信しないかをユーザーに聞く）、App Store Connect の有料アプリの契約（Paid Apps 契約）・口座・税、StoreKit 2 の購入と「購入を復元」、特定商取引法の表示（個人は「請求があれば開示」で可）、プライバシーポリシーと App Store のプライバシー情報の見直し
+
+### そのほか
+- 開発者の名前は「**friegen**」（日本語・英語とも）。App Store の「販売元」は個人登録なので本名のローマ字になる（変えられない）
+- プライバシーポリシー・サポートのページは https://friegen.github.io/ に置く。サイト（friegen/friegen.github.io）は別の窓で管理しているので、このリポジトリからは変えず、必要なページの文面ができたらユーザーに渡す。未公開のアプリへのリンクはサイトに載せない
+- ユーザーの住所・電話番号・メールアドレスなどの個人情報は、リポジトリに書かない
+
 ## 参考にする Android 版
 - 読むだけのコピー: `/Users/dobashi/_workspace/04_kojin/03_memo_android_ref`（ユーザーの作業用コピー `03_memo_android` から clone したもの。**変更・コミット・push はしない**）
   - 新しくなったか確かめるときは `git -C /Users/dobashi/_workspace/04_kojin/03_memo_android_ref pull`（元の `03_memo_android` は読むだけ）
@@ -99,6 +120,7 @@ tools/                # アイコンの作り直し（icon/）、Android の訳�
   - 斜体は文字を傾ける（`.obliqueness`）。入力欄は TextKit 1（`UITextView(usingTextLayoutManager: false)`）でないと傾かない
 - **オープンソースライセンス**: 一覧は手で管理する（`Resources/licenses.json`）。パッケージを足したら必ず追記する
 - **広告**: 出し方の値（間隔・回数など）は `domain/model/AdPolicy.swift` だけで変える。AdMob の ID は `project.xcproj` のビルドの設定 `ADMOB_*[config=Debug]`（テスト用）/ `[config=Release]`（本物）に書き、`Config/Info.plist` 経由で読む（`ads/AdsConfiguration.swift` の `AdUnitIDs`）。広告の SDK は単体テスト・UI テストでは動かさない（`AdsAvailability`。広告まわりのロジックは AdPolicy と ViewModel でテストする）
+  - **広告を出すかどうかの判断は `AdsAvailability.isEnabled` の1か所だけ**（バナー・アプリ起動広告・リワード広告・同意の確認・ATT は、どれもここを通る。false ならリワード広告なしでフォルダを作れる）。「広告を消す」課金を入れることになったら、ここに「購入済み」を足す（今は起動のときに決まる値なので、買ったときに変わるようにする）。新しい広告の場所を足すときも、ここを通す
   - テスト用の広告を UI テストで見たいとき（Debug だけ）: `-ui-test-enable-ads`。ヨーロッパの同意の画面: `-ump-debug-geography EEA -ump-reset`
   - **新しく起動したときの順番**（`AdsManager.handleColdLaunch` → `ads/AdsLaunchFlow.swift`。起動画面と同じ見た目の覆いを出したまま）。順番を変えないこと:
     1. **アプリが active になるまで待つ**（`didBecomeActiveNotification`。もう active ならすぐ進む）
