@@ -32,7 +32,7 @@ xcodebuild test -project IrodoriNotes.xcodeproj -scheme IrodoriNotes \
 
 ## ブランチ・コミット
 - 開発は版ごとのリリースブランチ `release/vX.Y.Z` で行う。main から切り、ストアに出したら main にマージする（main はストアに出ている版）
-- push はユーザーが行う。ただし**ブラウザの窓**（claude.ai/code。Xcode がない）ではコミットしたら `main` に push してよく、Mac で `git pull` するようユーザーに伝える
+- push はユーザーが行う。ただし**ブラウザの窓**（claude.ai/code。Xcode がない）ではコミットしたら、その版のリリースブランチ（`release/vX.Y.Z`）に push してよい（main には push しない）。Mac で `git pull` するようユーザーに伝える
 - コミットは日本語。PR は頼まれたときだけ。進捗は `docs/steps.md`（`docs/CLAUDE.md`）
 
 ## どこに何があるか
