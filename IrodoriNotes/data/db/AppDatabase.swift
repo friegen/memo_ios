@@ -5,7 +5,7 @@ import GRDB
 ///
 /// テーブル・列は Android 版と同じにしている（将来バックアップを Android と共通にしやすくするため）。
 /// スキーマを変えるときは `migrator` に新しいマイグレーションを足す（`eraseDatabaseOnSchemaChange` は使わない。メモが消えるため）。
-/// ただし未リリースの間は、最初のマイグレーション（"v1"）を書き換えてよい（確認するときはシミュレーターのアプリを消してから）。
+/// 今あるマイグレーション（"v1" など）は書き換えない（公開した版・審査中の版のメモが壊れるため）。
 nonisolated final class AppDatabase: Sendable {
 
     /// DB のファイル名（`Library/Application Support/` の下）。データサイズの表示でも使う。

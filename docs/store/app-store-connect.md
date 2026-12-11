@@ -190,7 +190,7 @@ Notes for review:
 
 ### このバージョンのリリース
 - 「App 審査による承認後に、自動的にこのバージョンをリリースする」（初期のまま）でよい。公開の日を自分で決めたいときは「手動でリリースする」
-- 公開されたら、friegen.github.io の `irodori-notes/support-ios.md` の `sitemap: false` を外し、トップページに App Store のボタンを足す（friegen.github.io の CLAUDE.md）
+- 公開されたら、friegen.github.io の `irodori-notes/support-ios.md` の `sitemap: false` を外し、トップページに App Store のボタンを足す（friegen.github.io の skill `publish-app`。`.claude/skills/publish-app/SKILL.md`）
 
 ## 6. スクリーンショット（バージョンのページ。言語ごと）
 
